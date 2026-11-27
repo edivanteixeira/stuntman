@@ -49,11 +49,7 @@ fn deliver_reply(address: &str, props: &basic::AMQPProperties, body: &[u8]) -> b
         g.next_tag += 1;
         g.next_tag
     };
-    send(&tx, AMQPFrame::Method(ch, AMQPClass::Basic(basic::AMQPMethod::Deliver(basic::Deliver { consumer_tag: ss(&tag), delivery_tag: dtag, redelivered: false, exchange: ss(""), routing_key: ss(address) }))));
-    send(&tx, AMQPFrame::Header(ch, AMQPContentHeader { class_id: 60, body_size: body.len() as u64, properties: props.clone() }));
-    for part in body.chunks(131_000) {
-        send(&tx, AMQPFrame::Body(ch, part.to_vec()));
-    }
+    send_content(&tx, ch, AMQPClass::Basic(basic::AMQPMethod::Deliver(basic::Deliver { consumer_tag: ss(&tag), delivery_tag: dtag, redelivered: false, exchange: ss(""), routing_key: ss(address) })), props.clone(), body);
     true
 }
 
@@ -63,6 +59,17 @@ pub(crate) fn enc(f: &AMQPFrame) -> Vec<u8> {
 
 fn send(tx: &Tx, f: AMQPFrame) {
     let _ = tx.send(enc(&f));
+}
+
+/// Method, header and body frames of one command go out as one write, so another task's frame
+/// (a publisher confirm, a delivery on another channel) can never land between them.
+fn send_content(tx: &Tx, ch: u16, m: AMQPClass, properties: basic::AMQPProperties, body: &[u8]) {
+    let mut b = enc(&AMQPFrame::Method(ch, m));
+    b.extend(enc(&AMQPFrame::Header(ch, AMQPContentHeader { class_id: 60, body_size: body.len() as u64, properties })));
+    for part in body.chunks(131_000) {
+        b.extend(enc(&AMQPFrame::Body(ch, part.to_vec())));
+    }
+    let _ = tx.send(b);
 }
 
 fn ss(s: &str) -> ShortString {
@@ -999,19 +1006,11 @@ fn ack_pub(conn: &Conn, ch: u16, tag: u64) {
 }
 
 fn send_return(conn: &Conn, ch: u16, code: u16, text: &str, ex: &str, key: &str, props: &basic::AMQPProperties, body: &[u8]) {
-    send(&conn.tx, AMQPFrame::Method(ch, AMQPClass::Basic(basic::AMQPMethod::Return(basic::Return { reply_code: code, reply_text: ss(text), exchange: ss(ex), routing_key: ss(key) }))));
-    send(&conn.tx, AMQPFrame::Header(ch, AMQPContentHeader { class_id: 60, body_size: body.len() as u64, properties: props.clone() }));
-    for part in body.chunks(131_000) {
-        send(&conn.tx, AMQPFrame::Body(ch, part.to_vec()));
-    }
+    send_content(&conn.tx, ch, AMQPClass::Basic(basic::AMQPMethod::Return(basic::Return { reply_code: code, reply_text: ss(text), exchange: ss(ex), routing_key: ss(key) })), props.clone(), body);
 }
 
 fn deliver_frames(conn: &Conn, ch: u16, m: AMQPClass, c: &broker::Claimed) {
-    send(&conn.tx, AMQPFrame::Method(ch, m));
-    send(&conn.tx, AMQPFrame::Header(ch, AMQPContentHeader { class_id: 60, body_size: c.body.len() as u64, properties: properties(c) }));
-    for part in c.body.chunks(131_000) {
-        send(&conn.tx, AMQPFrame::Body(ch, part.to_vec()));
-    }
+    send_content(&conn.tx, ch, m, properties(c), &c.body);
 }
 
 async fn basic(conn: &Arc<Conn>, ch: u16, b: basic::AMQPMethod) -> bool {

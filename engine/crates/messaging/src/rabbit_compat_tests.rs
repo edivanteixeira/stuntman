@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use amq_protocol::{
     frame::{AMQPContentHeader, AMQPFrame},
-    protocol::{basic, channel, connection, exchange, queue, AMQPClass},
+    protocol::{basic, channel, confirm, connection, exchange, queue, AMQPClass},
     types::{FieldTable, LongString},
 };
 use serde_json::{json, Map, Value};
@@ -495,4 +495,42 @@ async fn builtin_exchanges_exist_route_and_cannot_be_deleted() {
     assert_eq!(h.st("DELETE", "exchanges/globex-bus/amq.topic", None).await, 403);
     assert_eq!(h.st("GET", "exchanges/globex-bus/amq.topic", None).await, 200);
     assert_eq!(h.st("PUT", "exchanges/globex-bus/amq.headers", Some(json!({"type": "headers"}))).await, 204);
+}
+
+/// Publisher confirms (basic.ack) and deliveries on one channel at the same time: the frames of a
+/// delivery (method, header, body) always arrive together, as RabbitMQ.Client requires.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn confirms_never_split_a_delivery() {
+    let (envs, _) = envs();
+    let mut c = Amqp::open(&envs, "guest", "guest", "acme-confirms").await.unwrap();
+    c.queue("work", json!({})).await.unwrap();
+    c.queue("done", json!({})).await.unwrap();
+    let body = "x".repeat(300_000); // three body frames each
+    let n = 200;
+    for _ in 0..n {
+        c.publish("", "work", &body).await;
+    }
+    c.call(AMQPClass::Confirm(confirm::AMQPMethod::Select(confirm::Select { nowait: false }))).await.unwrap();
+    c.call(AMQPClass::Basic(basic::AMQPMethod::Consume(basic::Consume { queue: "work".into(), no_ack: true, ..Default::default() }))).await.unwrap();
+    // While "work" streams out, publish to "done" with confirms, as a consumer that publishes when it finishes.
+    for _ in 0..n {
+        c.publish("", "done", "ok").await;
+    }
+    let (mut acks, mut deliveries) = (0, 0);
+    while acks < n || deliveries < n {
+        let f = tokio::time::timeout(std::time::Duration::from_secs(20), c.next()).await.unwrap_or_else(|_| panic!("stalled: {acks} acks, {deliveries} deliveries of {n}"));
+        match f.expect("connection closed") {
+            AMQPFrame::Method(_, AMQPClass::Basic(basic::AMQPMethod::Ack(_))) => acks += 1,
+            AMQPFrame::Method(_, AMQPClass::Basic(basic::AMQPMethod::Deliver(_))) => {
+                let Some(AMQPFrame::Header(_, h)) = c.next().await else { panic!("a frame came between deliver and its header") };
+                let mut got = 0;
+                while got < h.body_size {
+                    let Some(AMQPFrame::Body(_, b)) = c.next().await else { panic!("a frame came inside a delivery body") };
+                    got += b.len() as u64;
+                }
+                deliveries += 1;
+            }
+            f => panic!("unexpected {f:?}"),
+        }
+    }
 }

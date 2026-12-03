@@ -15,7 +15,7 @@ its host names): see [Environments](environments.md). All ports: [Configuration]
 
 | Service | Stands in for | File |
 |---|---|---|
-| HTTP APIs | Any HTTP provider as a plugin (45 in the catalog: Stripe, Twilio, PayPal, Shopify, Slack, Microsoft Graph…), HTTPS with SNI and mTLS, webhooks, idempotency | [services/http-apis.md](services/http-apis.md) |
+| HTTP APIs | Any HTTP provider as a plugin (46 in the catalog: Stripe, Twilio, PayPal, Shopify, Slack, Microsoft Graph…), HTTPS with SNI and mTLS, webhooks, idempotency | [services/http-apis.md](services/http-apis.md) |
 | AI models | OpenAI, Azure OpenAI, Anthropic, Gemini (chat, streaming, embeddings, token counts) | [services/ai-models.md](services/ai-models.md) |
 | SMS | Zenvia API v2 and its status webhooks | [services/sms.md](services/sms.md) |
 | WhatsApp | Meta WhatsApp Cloud API: messages, templates, media, webhooks | [services/whatsapp.md](services/whatsapp.md) |

@@ -78,6 +78,8 @@ pub fn wire(o: &Outcome) -> Vec<u8> {
     match o.encode.as_str() {
         "gzip" => { let mut e = GzEncoder::new(vec![], Compression::default()); let _ = e.write_all(&o.body); e.finish().unwrap_or_default() }
         "deflate" => deflate(&o.body),
+        // A binary answer (DER, an image) kept as base64 text in the plugin.
+        "base64" => B64.decode(String::from_utf8_lossy(&o.body).trim()).unwrap_or_default(),
         "zip" => {
             // One entry, deflated: body.xml / body.json / body.txt.
             let t = String::from_utf8_lossy(&o.body[..o.body.len().min(64)]).trim_start().chars().next();
@@ -607,7 +609,10 @@ pub async fn run(ctx: &Ctx, p: &Plugin, r: &Route, params: Map<String, Value>, r
         if dry {
             steps.push(json!({"step": "native", "text": format!("{} is not run in Try it", r.native), "ok": false}));
         } else {
-            let n = crate::restpki::run(ctx, p, &r.native, &sc["params"], &req.body).await;
+            let n = match r.native.strip_prefix("tsa.") {
+                Some(_) => crate::tsa::stamp(p, &req.raw_body),
+                None => crate::restpki::run(ctx, p, &r.native, &sc["params"], &req.body).await,
+            };
             steps.push(json!({"step": "native", "text": format!("{} → {}", r.native, n.answer), "ok": true}));
             sc.insert("result".into(), n.result);
             sc.insert("call".into(), n.note.clone());

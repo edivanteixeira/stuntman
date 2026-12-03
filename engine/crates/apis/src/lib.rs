@@ -21,6 +21,7 @@ pub mod plugin;
 pub mod store;
 pub mod tls;
 pub mod tools;
+pub mod tsa;
 pub mod xmldsig;
 
 use std::sync::{

@@ -272,7 +272,7 @@ pub fn embed(pdf: &[u8], contents: (usize, usize), cms: &[u8]) -> Result<Vec<u8>
 
 // ---------------------------------------------------------------- CMS (DER by hand)
 
-fn tlv(tag: u8, c: &[u8]) -> Vec<u8> {
+pub(crate) fn tlv(tag: u8, c: &[u8]) -> Vec<u8> {
     let mut v = vec![tag];
     let n = c.len();
     if n < 128 {
@@ -287,11 +287,11 @@ fn tlv(tag: u8, c: &[u8]) -> Vec<u8> {
     v
 }
 
-fn seq(parts: &[&[u8]]) -> Vec<u8> {
+pub(crate) fn seq(parts: &[&[u8]]) -> Vec<u8> {
     tlv(0x30, &parts.concat())
 }
 
-fn oid(s: &str) -> Vec<u8> {
+pub(crate) fn oid(s: &str) -> Vec<u8> {
     let a: Vec<u64> = s.split('.').filter_map(|x| x.parse().ok()).collect();
     let mut c = vec![(a[0] * 40 + a[1]) as u8];
     for &x in &a[2..] {
@@ -325,11 +325,16 @@ pub fn cert_info(der: &[u8]) -> Result<CertInfo, String> {
 
 /// The signed attributes (DER SET): contentType, messageDigest, signingCertificateV2.
 pub fn signed_attrs(digest: &[u8], cert: &[u8]) -> Result<Vec<u8>, String> {
+    signed_attrs_of(DATA, digest, cert)
+}
+
+/// As signed_attrs, for another content type (id-ct-TSTInfo in a time-stamp token).
+pub(crate) fn signed_attrs_of(content_type: &str, digest: &[u8], cert: &[u8]) -> Result<Vec<u8>, String> {
     let ci = cert_info(cert)?;
     let attr = |o: &str, v: Vec<u8>| seq(&[&oid(o), &tlv(0x31, &v)]);
     let issuer_serial = seq(&[&seq(&[&tlv(0xa4, &ci.issuer)]), &tlv(0x02, &ci.serial)]);
     let ess = seq(&[&seq(&[&seq(&[&tlv(0x04, &Sha256::digest(cert)), &issuer_serial])])]);
-    let mut a = vec![attr("1.2.840.113549.1.9.3", oid(DATA)), attr("1.2.840.113549.1.9.4", tlv(0x04, digest)), attr("1.2.840.113549.1.9.16.2.47", ess)];
+    let mut a = vec![attr("1.2.840.113549.1.9.3", oid(content_type)), attr("1.2.840.113549.1.9.4", tlv(0x04, digest)), attr("1.2.840.113549.1.9.16.2.47", ess)];
     a.sort(); // DER: SET OF in encoding order
     Ok(tlv(0x31, &a.concat()))
 }

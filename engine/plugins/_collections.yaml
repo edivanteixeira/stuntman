@@ -2,7 +2,7 @@
 collections:
   - name: Brazil · ICP-Brasil
     description: "Everything a Brazilian signing app calls: identity checks, consent and cloud certificates. Synthetic CPFs; every certificate comes from the Stuntman Test CA."
-    plugins: [serpro-datavalid, gcc-consent, birdid, vidaas, restpki]
+    plugins: [serpro-datavalid, gcc-consent, birdid, vidaas, restpki, act-soluti]
   - name: Logistics & fiscal
     description: "Routes, geocoding, OCR, company lookup and NF-e events for a freight or fiscal app. Synthetic CNPJs and addresses."
     plugins: [osrm, google-maps, nominatim, ocr-space, receitaws, sefaz-nfe, comtele]

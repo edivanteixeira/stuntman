@@ -159,6 +159,25 @@ impl Ca {
         Ok(c.der().to_vec())
     }
 
+    /// A time-stamping certificate (RFC 3161 2.3): the TSA's own key (PKCS#8 DER, RSA) and a critical
+    /// extendedKeyUsage with id-kp-timeStamping only, signed by this CA. Returns the certificate DER.
+    pub fn tsa(&self, subject_cn: &str, key_pkcs8: &[u8]) -> Result<Vec<u8>, String> {
+        let subject = KeyPair::from_pkcs8_der_and_sign_algo(&rustls::pki_types::PrivatePkcs8KeyDer::from(key_pkcs8.to_vec()), &rcgen::PKCS_RSA_SHA256).map_err(|e| e.to_string())?;
+        let mut p = CertificateParams::new(Vec::<String>::new()).map_err(|e| e.to_string())?;
+        p.distinguished_name.push(DnType::CommonName, subject_cn);
+        p.distinguished_name.push(DnType::OrganizationName, "ICP-Brasil (Stuntman test)");
+        p.distinguished_name.push(DnType::CountryName, "BR");
+        p.not_before = rcgen::date_time_ymd(2025, 1, 1);
+        p.not_after = rcgen::date_time_ymd(2035, 1, 1);
+        p.key_usages = vec![KeyUsagePurpose::DigitalSignature, KeyUsagePurpose::ContentCommitment];
+        // SEQUENCE { 1.3.6.1.5.5.7.3.8 }: rcgen writes extendedKeyUsage non-critical, RFC 3161 wants it critical.
+        let mut eku = rcgen::CustomExtension::from_oid_content(&[2, 5, 29, 37], vec![0x30, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x08]);
+        eku.set_criticality(true);
+        p.custom_extensions.push(eku);
+        p.use_authority_key_identifier_extension = true;
+        Ok(p.signed_by(&subject, &self.cert, &self.key).map_err(|e| e.to_string())?.der().to_vec())
+    }
+
     /// An RSA certificate in the ICP-Brasil style (A18): the holder's name as CN and, as SAN otherNames,
     /// the CNPJ (2.16.76.1.3.3) of an e-CNPJ or the CPF (in 2.16.76.1.3.1) of an e-CPF. Signed by the
     /// Stuntman Test CA (or, with `untrusted`, by an unknown one). Returns the key PEM (PKCS#8) and the

@@ -13,11 +13,12 @@ use x509_parser::prelude::{FromDer, X509Certificate, X509Name};
 use crate::{pades, plugin::Plugin, store};
 
 /// Native steps and the answers each one may pick (checked when the plugin is saved).
-pub const NATIVE: [(&str, &[&str]); 4] = [
+pub const NATIVE: [(&str, &[&str]); 5] = [
     ("restpki.start", &["started", "validation_error"]),
     ("restpki.webpki_start", &["to_sign", "token_not_found", "validation_error"]),
     ("restpki.webpki_signature", &["signature_ok", "invalid_signature", "token_not_found", "validation_error"]),
     ("restpki.finish", &["signed", "signature_not_found", "token_not_found", "validation_error"]),
+    ("tsa.stamp", &["stamped", "rejected"]),
 ];
 
 const SESSIONS: &str = "sessions";

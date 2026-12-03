@@ -101,7 +101,7 @@ pub fn sign_raw(person: &Value, hash: &str, enc: &str) -> Result<String, String>
 }
 
 /// A plugin's own signing key (data/keys/plugins/<name>.key.pem, made on first use); its kid is the name.
-fn plugin_key(name: &str) -> Result<RsaPrivateKey, String> {
+pub(crate) fn plugin_key(name: &str) -> Result<RsaPrivateKey, String> {
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("a key name has letters, digits, - and _".into());
     }

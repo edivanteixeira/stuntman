@@ -1,0 +1,44 @@
+# Soluti ACT (Autoridade de Carimbo do Tempo), the "Somente carimbo" API: RFC 3161 over HTTP. The app
+# posts a TimeStampReq (Content-Type application/timestamp-query) with Basic auth (client id and
+# secret) and gets a TimeStampResp (application/timestamp-reply). The token is signed by the plugin's
+# own key with a certificate from the Stuntman Test CA (critical EKU id-kp-timeStamping), so the app
+# trusts the Test CA instead of the ICP-Brasil root. Imprint, nonce and policy go back as sent; a
+# malformed request gets a PKIStatus rejection. Endpoint: <APIs port>[/e/<env>]/act-soluti/api/act.
+# Provoke: force_answer unauthorized (401), unavailable (503, the app retries) or rejected.
+service:
+  name: act-soluti
+  title: Soluti ACT (time stamp)
+  origin: community
+  region: BR
+  base_url: https://act.acsoluti.com.br
+  description: RFC 3161 time stamps, ICP-Brasil style, signed by the Stuntman Test CA
+  auth:
+    basic:
+      any_user: true
+routes:
+  - route: POST /api/act
+    receive: {auth: basic}
+    native: tsa.stamp
+answers:
+  - name: stamped
+    note: the TimeStampResp (granted) with the token; certReq puts the TSA certificate in it
+    sentence: "Time stamp {{ call.serial }} at {{ call.genTime }} over {{ call.imprint }}"
+    headers: {Content-Type: application/timestamp-reply}
+    encode: base64
+    body: '{{ result.der }}'
+  - name: rejected
+    note: PKIStatus rejection (HTTP 200, as RFC 3161 answers)
+    sentence: "Time stamp refused: {{ call.reason | default('forced') }}"
+    headers: {Content-Type: application/timestamp-reply}
+    encode: base64
+    body: '{{ result.der | default("MAkwBwIBAgMCAgQ=") }}'
+  - name: unauthorized
+    status: 401
+    note: wrong client id or secret
+    sentence: "Time stamp refused: bad credentials"
+    body: '{"message": "Unauthorized"}'
+  - name: unavailable
+    status: 503
+    note: the ACT is down; the app retries
+    sentence: "ACT unavailable"
+    body: '{"message": "Service Unavailable"}'

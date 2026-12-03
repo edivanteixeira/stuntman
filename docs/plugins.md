@@ -218,7 +218,7 @@ text, a template like any other, and say how it goes out:
 ```yaml
 answers:
   - name: positions
-    encode: gzip          # or deflate (raw DEFLATE), or zip (one entry: body.xml, body.json or body.txt)
+    encode: gzip          # or deflate (raw DEFLATE), zip (one entry: body.xml, body.json or body.txt), or base64 (the body is base64; it goes out decoded, e.g. DER)
     body: '<positions><at>{{ now() }}</at><id>{{ random_id() }}</id></positions>'
 ```
 

@@ -23,7 +23,7 @@ has its own guides:
 
 | | |
 |---|---|
-| **Stands in for** | Any HTTP provider, as a plugin. The catalog ships 45 (Stripe, Twilio, PayPal, Adyen, Shopify, Slack, HubSpot, GitHub, Sentry, Auth0, Microsoft Graph, Google Drive, reCAPTCHA, Turnstile, Pix, Mercado Pago, Lacuna REST PKI…). Tested with `curl` and Python HTTP clients (`engine/tests/e2e_apis.py`, `e2e_http_a10.py`, `e2e_encode.py`, `e2e_restpki.py`) |
+| **Stands in for** | Any HTTP provider, as a plugin. The catalog ships 46 (Stripe, Twilio, PayPal, Adyen, Shopify, Slack, HubSpot, GitHub, Sentry, Auth0, Microsoft Graph, Google Drive, reCAPTCHA, Turnstile, Pix, Mercado Pago, Lacuna REST PKI, Soluti ACT…). Tested with `curl` and Python HTTP clients (`engine/tests/e2e_apis.py`, `e2e_http_a10.py`, `e2e_encode.py`, `e2e_restpki.py`) |
 | **Ports** | `8028` HTTP (`STUNTMAN_APIS_PORT`); `8443` HTTPS with the Test CA, any host name by SNI, mTLS when a plugin requires it (`STUNTMAN_APIS_TLS_PORT`); more HTTPS ports with `STUNTMAN_APIS_TLS_EXTRA_PORTS=5099,9443`. Tools and routes on `8025` (`STUNTMAN_PORT`) under `/api` |
 | **Point your app at** | `http://localhost:8028/<service>`; or `http://<service>.<env>.localhost:8028`; or `https://<real host>:8443` with the real host resolved to Stuntman and the Test CA trusted |
 | **It keeps** | The plugin YAML in `apis/<service>.yaml`; per service: kept state (`keep`), wait counters, tokens and session cookies, idempotency keys, the scenario, scheduled webhooks; every call (request, steps, answer, sentence, sends); every unmatched request with its closest route; who forced what |
@@ -127,7 +127,7 @@ session of the service invalid at once.
 | MCP server | JSON-RPC 2.0 over Streamable HTTP on `/<service>/mcp` (protocol `2025-06-18`): `initialize`, `ping`, `tools/list`, `tools/call`, notifications; `GET` 405, `DELETE` ends the session; `auth: bearer` answers `401` with `WWW-Authenticate: Bearer resource_metadata=…` ([Plugins › MCP server](../plugins.md#mcp-server)) |
 | Recording | While `record` is live, calls go to the upstream and back ([Recording](../recording.md)) |
 | Streams | `stream` answers in parts: `sse` (`text/event-stream`), `ndjson` (`application/x-ndjson`) or `chunks` (`text/plain`), each part after its `after` |
-| Compressed answers | `encode: gzip`, `deflate` (raw DEFLATE) or `zip` (one entry `body.xml`, `body.json` or `body.txt` by the first character): the rendered body (or `file`) goes out compressed, with no `Content-Encoding` and `Content-Type: application/octet-stream` (`application/zip`) unless the answer sets one. Calls keep the text. A stream ignores `encode` |
+| Compressed answers | `encode: gzip`, `deflate` (raw DEFLATE) or `zip` (one entry `body.xml`, `body.json` or `body.txt` by the first character): the rendered body (or `file`) goes out compressed, with no `Content-Encoding` and `Content-Type: application/octet-stream` (`application/zip`) unless the answer sets one. `encode: base64`: the rendered body is base64 and goes out decoded, for binary answers (DER, images). Calls keep the text. A stream ignores `encode` |
 | Files | `file:` sends `apis/<service>.files/<file>` as the body |
 | Templates | `{{ }}` expressions; `template: handlebars` for WireMock-style templates ([WireMock mocks](../mocks.md#response-templates)) |
 | Content type | When the answer sets none: `text/html` for a body starting with `<html` or `<!doctype`, `application/xml` for other `<…`, else `application/json` |
@@ -201,6 +201,17 @@ the PDF, page, position in cm and stamp PNG, and gets a token), `POST /__webpki/
 `list_restpki_sessions`, `get_restpki_session` (with the certificate model), `fail_restpki {"step": "finish",
 "status": 422}` (`start`, `webpki_start`, `webpki_signature`, `finish`; `422` ValidationError or `500`;
 `count`), `reset_restpki`.
+
+### Soluti ACT time stamps (`act-soluti` plugin)
+
+The `act-soluti` catalog plugin is an RFC 3161 time-stamp authority: `POST /api/act` with a `TimeStampReq`
+(`application/timestamp-query`, Basic auth, any client id and secret) answers a `TimeStampResp`
+(`application/timestamp-reply`). The token is a CMS SignedData over `TSTInfo`, signed by the plugin's own RSA key
+with a certificate from the Stuntman Test CA (critical EKU `id-kp-timeStamping`): the app trusts the Test CA in
+place of the ICP-Brasil root. Imprint, nonce and policy go back as sent (default policy `2.16.76.1.6.99`, a test
+arc); `certReq` puts the TSA certificate in the token. A malformed request gets a PKIStatus rejection (HTTP 200,
+`badDataFormat`; an unknown hash, `badAlg`). Provoke with `force_answer`: `unavailable` (503), `unauthorized` (401)
+or `rejected`. Calls show the serial, `genTime`, imprint and nonce of each stamp.
 
 ### Callbacks (`send`)
 

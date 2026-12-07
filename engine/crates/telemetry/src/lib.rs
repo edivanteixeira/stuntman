@@ -21,21 +21,20 @@ use stuntman_core::{store::Db, Ctx, Module, Tool};
 static DBS: OnceLock<Mutex<HashMap<String, Db>>> = OnceLock::new();
 static PORTS: OnceLock<(u16, u16)> = OnceLock::new();
 
-fn dbs() -> &'static Mutex<HashMap<String, Db>> {
-    DBS.get_or_init(Default::default)
+/// A panic elsewhere must not poison the map for every environment: the map stays valid.
+fn dbs() -> std::sync::MutexGuard<'static, HashMap<String, Db>> {
+    DBS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Telemetry's own SQLite file per environment: high write volume never waits behind the other
-/// services.
+/// services. Opens outside the lock: an environment deleted mid-request fails only that request.
 pub fn db(ctx: &Ctx) -> Db {
-    let mut m = dbs().lock().unwrap();
-    m.entry(ctx.env.to_string())
-        .or_insert_with(|| {
-            let db = Db::open(&ctx.path("telemetry.sqlite")).expect("telemetry.sqlite");
-            db.migrate(store::SQL).expect("telemetry migrations");
-            db
-        })
-        .clone()
+    if let Some(db) = dbs().get(&*ctx.env) {
+        return db.clone();
+    }
+    let db = Db::open(&ctx.path("telemetry.sqlite")).expect("telemetry.sqlite");
+    db.migrate(store::SQL).expect("telemetry migrations");
+    dbs().entry(ctx.env.to_string()).or_insert(db).clone()
 }
 
 /// (OTLP/HTTP, OTLP/gRPC) defaults for a new settings file.
@@ -102,6 +101,36 @@ impl Module for Telemetry {
     }
 
     fn stop(&self, ctx: &Ctx) {
-        dbs().lock().unwrap().remove(&*ctx.env);
+        dbs().remove(&*ctx.env);
+    }
+}
+
+#[cfg(test)]
+mod t {
+    use std::sync::Arc;
+
+    use stuntman_core::{callback::Signer, env::{EnvFile, EnvState, Envs}, live::Live};
+
+    use super::*;
+
+    fn ctx(env: &str, dir: std::path::PathBuf) -> Ctx {
+        let keys = std::env::temp_dir().join(format!("telemetry-test-keys-{}", std::process::id()));
+        std::fs::create_dir_all(&keys).unwrap();
+        Ctx { env: env.into(), state: Arc::new(EnvState::new(EnvFile::new(env))), envs: Envs::default(), db: Db::memory(), live: Live::default(), data_dir: Arc::new(dir),
+            http: reqwest::Client::new(), signer: Arc::new(Signer::load_or_create(&keys.join("k.pem")).unwrap()), host: "localhost".into() }
+    }
+
+    /// 05/12: an environment deleted while its telemetry.sqlite was opening poisoned the map, and
+    /// every later request to every environment panicked (502 behind the proxy) until a restart.
+    #[test]
+    fn deleted_environment_does_not_take_the_others_down() {
+        let gone = ctx("gone", std::env::temp_dir().join(format!("telemetry-test-gone-{}/nope", std::process::id())));
+        assert!(std::thread::spawn(move || { db(&gone); }).join().is_err(), "no folder, no database");
+
+        let dir = std::env::temp_dir().join(format!("telemetry-test-ok-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = ctx("ok", dir);
+        db(&ok);
+        Telemetry { http_port: 0, grpc_port: 0, gelf_port: 0, statsd_port: 0 }.stop(&ok);
     }
 }

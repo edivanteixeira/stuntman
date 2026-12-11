@@ -287,7 +287,15 @@ async fn main() {
     });
 
     // Sign-in, the central MCP's OAuth and its metadata live on the root, before any environment.
-    let root_router = auth::routes().fallback(dispatch);
+    // A public Stuntman serves stand-in sign-in pages: crawlers that index them flag the whole host as
+    // phishing (Safe Browsing). robots.txt keeps them out; X-Robots-Tag covers what they reach anyway.
+    let root_router = auth::routes()
+        .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /\n" }))
+        .fallback(dispatch)
+        .layer(axum::middleware::map_response(|mut r: Response| async move {
+            r.headers_mut().insert("x-robots-tag", axum::http::HeaderValue::from_static("noindex, nofollow"));
+            r
+        }));
     if auth::on() {
         println!("Sign-in on: {} · provider routes and /e/<name>/login stay open", auth::conf().unwrap().issuer);
     }
